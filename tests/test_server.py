@@ -199,16 +199,15 @@ async def test_get_playbook_by_id_substitutes_path_param(ok_json_handler, monkey
     assert b"Cortex%20XDR%20-%20Isolate%20Endpoint" in request.url.raw_path
 
 
-async def test_get_playbook_by_id_encodes_reserved_path_chars(ok_json_handler, monkeypatch):
-    """A playbook id containing '/' and '..' must be percent-encoded so it cannot escape the path
-    segment (no traversal): '/' -> %2F and '.' -> %2E in the wire path."""
+async def test_get_playbook_by_id_rejects_reserved_path_chars(ok_json_handler, monkeypatch):
+    """A playbook id containing '/' is rejected client-side before any request is built
+    (fastmcp>=4.2.10 path-slash guard): nothing can escape the path segment, and no
+    request ever reaches the tenant."""
     server, transport = _server_with(ok_json_handler, monkeypatch)
     async with Client(server) as client:
-        result = await client.call_tool("getPlaybookById", {"playbookId": "a/b../c"})
-    assert not result.is_error
-    raw = transport.requests[0].url.raw_path
-    assert b"%2F" in raw and b"%2E" in raw
-    assert raw.endswith(b"/playbook/a%2Fb%2E%2E%2Fc")
+        with pytest.raises(Exception, match="cannot contain slashes"):
+            await client.call_tool("getPlaybookById", {"playbookId": "a/b../c"})
+    assert transport.requests == []
 
 
 async def test_playbook_tools_survive_read_only_mode(ok_json_handler, monkeypatch):
@@ -314,15 +313,15 @@ async def test_get_playbook_execution_substitutes_path_param(ok_json_handler, mo
     assert not request.url.query
 
 
-async def test_get_playbook_execution_encodes_reserved_path_chars(ok_json_handler, monkeypatch):
-    """An investigation id with '/' or '..' must be percent-encoded so it stays one path segment."""
+async def test_get_playbook_execution_rejects_reserved_path_chars(ok_json_handler, monkeypatch):
+    """An investigation id with '/' is rejected client-side before any request is built
+    (fastmcp>=4.2.10 path-slash guard): it can never escape its path segment, and no
+    request ever reaches the tenant."""
     server, transport = _server_with(ok_json_handler, monkeypatch)
     async with Client(server) as client:
-        result = await client.call_tool("getPlaybookExecution", {"investigationId": "11/2../3"})
-    assert not result.is_error
-    raw = transport.requests[0].url.raw_path
-    assert b"%2F" in raw and b"%2E" in raw
-    assert raw.endswith(b"/inv-playbook/11%2F2%2E%2E%2F3")
+        with pytest.raises(Exception, match="cannot contain slashes"):
+            await client.call_tool("getPlaybookExecution", {"investigationId": "11/2../3"})
+    assert transport.requests == []
 
 
 async def test_get_playbook_execution_trims_run_and_tasks(monkeypatch):
